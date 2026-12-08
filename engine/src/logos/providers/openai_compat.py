@@ -43,6 +43,7 @@ class OpenAICompatProvider(Provider):
         max_tokens: int,
         temperature: float,
         json_mode: bool,
+        reasoning_effort: str | None = None,
     ) -> dict[str, Any]:
         payload: dict[str, Any] = {
             "model": model,
@@ -53,6 +54,8 @@ class OpenAICompatProvider(Provider):
         }
         if json_mode:
             payload["response_format"] = {"type": "json_object"}
+        if reasoning_effort:
+            payload["reasoning_effort"] = reasoning_effort
         return payload
 
     def _request(self, payload: dict[str, Any]) -> LLMResponse:
@@ -168,6 +171,7 @@ class OpenAICompatProvider(Provider):
                 max_tokens=max_tokens,
                 temperature=temperature,
                 json_mode=json_mode,
+                reasoning_effort=self.settings.text_reasoning_effort or None,
             )
         )
 
@@ -206,6 +210,7 @@ class OpenAICompatProvider(Provider):
                 max_tokens=max_tokens,
                 temperature=temperature,
                 json_mode=False,
+                reasoning_effort=self.settings.vision_reasoning_effort or None,
             )
         )
 

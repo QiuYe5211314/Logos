@@ -84,6 +84,11 @@ class ProviderSettings(BaseModel):
     api_key: str | None = None
     vision_model: str = "deepseek-flash"
     text_model: str = "deepseek-flash"
+    # The transcription task is OCR, not reasoning: thinking tokens only
+    # consume the output budget and can truncate the page to an empty answer.
+    vision_reasoning_effort: str = "none"
+    # Empty = provider default. Set to "none"/"low"/"high"/"max" if wanted.
+    text_reasoning_effort: str = ""
     timeout_s: float = 180.0
     max_retries: int = 3
     json_mode: bool = True
@@ -121,7 +126,7 @@ class PdfSettings(BaseModel):
     image_format: str = "png"
     tile_mode: str = "auto"  # full | halves | quadrants | auto
     tile_overlap: float = Field(default=0.12, ge=0.0, le=0.3)
-    max_output_tokens: int = Field(default=8192, ge=1024, le=32768)
+    max_output_tokens: int = Field(default=16384, ge=1024, le=32768)
     concurrency: int = Field(default=2, ge=1, le=8)
     temperature: float = Field(default=0.0, ge=0.0, le=1.0)
 
@@ -214,6 +219,8 @@ def default_config_text() -> str:
     provider["api_key_env"] = config.provider.api_key_env
     provider["vision_model"] = config.provider.vision_model
     provider["text_model"] = config.provider.text_model
+    provider["vision_reasoning_effort"] = config.provider.vision_reasoning_effort
+    provider["text_reasoning_effort"] = config.provider.text_reasoning_effort
     provider["timeout_s"] = config.provider.timeout_s
     provider["max_retries"] = config.provider.max_retries
     provider["json_mode"] = config.provider.json_mode

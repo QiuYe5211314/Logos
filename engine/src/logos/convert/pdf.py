@@ -246,10 +246,24 @@ def transcribe_pdf(
                 "model": model_name,
                 "tile_mode": mode,
                 "prompt_version": PROMPT_VERSION,
+                "reasoning_effort": config.provider.vision_reasoning_effort,
             }
             if cache_path.exists() and not force:
                 cached = read_json(cache_path)
-                if cached.get("key") == cache_key:
+                key_ok = cached.get("key") == cache_key
+                if not key_ok:
+                    # Older caches predate the reasoning_effort field. A
+                    # non-empty transcription produced with the same model,
+                    # tile mode and prompt is still valid; an empty one is a
+                    # truncated thinking response and must be retried.
+                    old = cached.get("key") or {}
+                    key_ok = (
+                        bool(str(cached.get("text", "")).strip())
+                        and old.get("model") == cache_key["model"]
+                        and old.get("tile_mode") == cache_key["tile_mode"]
+                        and old.get("prompt_version") == cache_key["prompt_version"]
+                    )
+                if key_ok:
                     text = cached.get("text", "")
                     texts.append(text)
                     reports.append(

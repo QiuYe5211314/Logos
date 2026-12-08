@@ -4,7 +4,7 @@
 
 Logos prende un PDF, un DOCX o un Markdown, lo converte in un testo canonico, lo divide in blocchi immutabili e lascia che l'IA decida soltanto **dove tagliare**, **come chiamare le note** e **quali parole collegare**. Il corpo delle note è sempre una copia esatta dei blocchi: l'IA non può riscriverlo.
 
-> **Stato:** motore CLI e pannello Omarchy funzionanti su Markdown e PDF; DOCX richiede `pandoc`. Lo spike qualità sulle formule PDF con DeepSeek è pronto ma non ancora eseguito perché manca la chiave API.
+> **Stato:** M0 eseguito su un PDF reale di 57 pagine: trascrizione, struttura, 107 note, apply e verifica completati. Il link AI è stato provato su un estratto; DOCX richiede `pandoc`. Vedi [docs/M0_REPORT.md](docs/M0_REPORT.md).
 
 ## Installazione
 
@@ -108,6 +108,7 @@ La chiave API non va mai nel repository: usa `DEEPSEEK_API_KEY` o `~/.config/log
 
 ## Documentazione
 
+- [Report M0: spike PDF e prima pipeline reale](docs/M0_REPORT.md)
 - [Architettura](docs/ARCHITECTURE.md)
 - [Contratto di preservazione](docs/PRESERVATION.md)
 - [Roadmap](docs/ROADMAP.md)

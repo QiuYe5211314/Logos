@@ -10,6 +10,8 @@ from .models import Block, BlockType, Chapter, Note, NoteKind, Plan
 from .util import clean_display, sanitize_filename, word_tokens
 
 _NUMBERING = re.compile(r"^\s*\d+(?:\.\d+)*[.)]?\s*")
+_SECTION_LEVEL = re.compile(r"^\s*\d+\.\d+")
+_TOC_TITLE = re.compile(r"\b(indice|sommario|table of contents|contents)\b", re.IGNORECASE)
 _KIND_PATTERNS: list[tuple[re.Pattern[str], NoteKind]] = [
     (re.compile(r"\bdefinizione|definizioni\b", re.IGNORECASE), NoteKind.definition),
     (
@@ -139,10 +141,7 @@ def _split_blocks(
     return chunks
 
 
-def _chapters_from_headings(
-    blocks: list[Block],
-) -> tuple[int, int, list[Block]]:
-    headings = [b for b in blocks if b.type is BlockType.heading and b.level is not None]
+def _chapters_from_headings(headings: list[Block]) -> tuple[int, int, list[Block]]:
     if not headings:
         return 0, 0, []
     levels = sorted({int(b.level) for b in headings if b.level is not None})
@@ -158,6 +157,44 @@ def _chapters_from_headings(
     return chapter_level, note_level, headings
 
 
+def _structural_headings(blocks: list[Block]) -> tuple[list[Block], set[int], list[str]]:
+    """Return headings used for structure, pages that look like a TOC, warnings.
+
+    A table of contents is a page with many headings and almost no prose. Its
+    lines are text and must be preserved, but they are navigation, not a second
+    copy of the document structure.
+    """
+    by_page: dict[int, list[Block]] = {}
+    for block in blocks:
+        if block.page is not None:
+            by_page.setdefault(block.page, []).append(block)
+    toc_pages: set[int] = set()
+    warnings: list[str] = []
+    for page, page_blocks in by_page.items():
+        headings = [block for block in page_blocks if block.type is BlockType.heading]
+        prose_words = sum(
+            len(word_tokens(block.text))
+            for block in page_blocks
+            if block.type is not BlockType.heading
+        )
+        if (len(headings) >= 5 and prose_words < 80) or (len(headings) >= 3 and any(
+            _TOC_TITLE.search(block.text) for block in headings
+        )):
+            toc_pages.add(page)
+    headings = [
+        block
+        for block in blocks
+        if block.type is BlockType.heading and block.page not in toc_pages
+    ]
+    if toc_pages:
+        warnings.append(
+            "indice rilevato nelle pagine "
+            + ", ".join(str(page) for page in sorted(toc_pages))
+            + "; le sue righe non sono usate come struttura"
+        )
+    return headings, toc_pages, warnings
+
+
 def build_schema_plan(
     *,
     source: str,
@@ -168,8 +205,15 @@ def build_schema_plan(
     settings = settings or OrganizeSettings()
     if not blocks:
         raise PlanError("document has no blocks")
-    chapter_level, note_level, headings = _chapters_from_headings(blocks)
-    warnings: list[str] = []
+    structural, toc_pages, toc_warnings = _structural_headings(blocks)
+    chapter_level, note_level, headings = _chapters_from_headings(structural)
+    warnings: list[str] = list(toc_warnings)
+    # A section number written at chapter level (e.g. the transcriber emitted
+    # "## 8.7 ..." inside chapter 8) is still a section, not a new chapter.
+    if note_level > chapter_level:
+        for heading in headings:
+            if heading.level == chapter_level and _SECTION_LEVEL.match(_heading_title(heading)):
+                heading.level = note_level
     notes: list[Note] = []
     chapters: list[Chapter] = []
     used_paths: set[tuple[str, str]] = set()
@@ -211,7 +255,7 @@ def build_schema_plan(
         if pre_meaningful:
             notes.append(
                 _make_note(
-                    title="Introduzione",
+                    title="Indice del documento" if toc_pages else "Introduzione",
                     chapter_folder="",
                     block_slice=pre_chapter,
                     used_paths=used_paths,

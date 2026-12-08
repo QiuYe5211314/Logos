@@ -2,8 +2,8 @@
 
 | Milestone | Contenuto | Criterio di uscita |
 |---|---|---|
-| **M0 — spike PDF** | 3–5 pagine reali con formule; DeepSeek `deepseek-flash`; pagina intera vs metà vs 2×2 tile; 200/300 DPI | Report su copertura parole, formule corrette/errate, latenza, costo; scelta del render default |
-| **M1 — motore CLI** | `inspect`, `transcribe`, `organize` schema, `relink`, `review`, `apply`, `verify`; MD identico, DOCX via pandoc, PDF vision; anteprima | MD byte-identico dopo strip; nessun blocco perso; nessuna sovrascrittura; resume; test verdi |
+| **M0 — spike PDF** | 3–5 pagine reali con formule; DeepSeek `deepseek-flash`; pagina intera vs metà vs 2×2 tile; 200/300 DPI | **fatto**: pagina intera scelta; report in `docs/M0_REPORT.md` |
+| **M1 — motore CLI** | `inspect`, `transcribe`, `organize` schema, `relink`, `review`, `apply`, `verify`; MD identico, DOCX via pandoc, PDF vision; anteprima | PDF reale 57 pagine: 8 capitoli, 107 note, apply+verify ok; DOCX ancora da provare |
 | **M2 — automatica** | confini AI, titoli, split note lunghe, link con priorità; fallback schema | Partizione 100% contigua; link tutti risolti o scartati con motivo; valutazione su documenti reali |
 | **M3 — vault esistente** | catalogo note, conflitti, link unidirezionali, backup, indice | Note esistenti intatte di default; conflitti bloccati; rollback testato |
 | **M4 — pannello** | manifest, QML, picker, config, progressi, revisione, apply/resume | Import end-to-end dal pannello; `omarchy plugin validate` verde; nessun `.venv`/symlink |

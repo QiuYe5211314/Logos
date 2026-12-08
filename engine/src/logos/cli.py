@@ -148,7 +148,7 @@ def cmd_inspect(args: argparse.Namespace) -> int:
         word_count = info.word_count
         tiles = {"full": 1, "halves": 2, "quadrants": 4}.get(config.pdf.tile_mode, 1)
         input_tokens = page_count * (tiles * 1024 + 400)
-        output_tokens = page_count * 900
+        output_tokens = page_count * 3000
         estimated = (
             input_tokens / 1_000_000 * config.provider.input_price_per_mtok
             + output_tokens / 1_000_000 * config.provider.output_price_per_mtok
@@ -684,18 +684,27 @@ def cmd_providers(args: argparse.Namespace) -> int:
                     system="Reply with exactly the visible text. No commentary.",
                     user="What text is visible in this image?",
                     image_path=image_path,
-                    max_tokens=20,
+                    max_tokens=512,
                     temperature=0.0,
                 )
+            if not response.text.strip():
+                events.error(
+                    "E_VISION",
+                    "il modello non ha restituito testo (token di ragionamento esauriti o immagine illeggibile)",
+                )
+                return 3
             events.info(f"vision OK ({config.provider.vision_model}): {truncate(response.text, 80)}")
             return 0
         response = provider.complete(
             model=config.provider.text_model,
             system="Reply with the single word OK.",
             user="Test.",
-            max_tokens=5,
+            max_tokens=32,
             temperature=0.0,
         )
+        if not response.text.strip():
+            events.error("E_PROVIDER", "il modello non ha restituito testo")
+            return 3
         events.info(f"provider OK ({config.provider.text_model}): {truncate(response.text, 80)}")
         return 0
     return 2
