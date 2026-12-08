@@ -1,5 +1,7 @@
 # Logos
 
+[![CI](https://github.com/QiuYe5211314/Logos/actions/workflows/ci.yml/badge.svg)](https://github.com/QiuYe5211314/Logos/actions/workflows/ci.yml)
+
 **Documenti → note Obsidian collegate, senza riscrivere il testo.**
 
 Logos prende un PDF, un DOCX o un Markdown, lo converte in un testo canonico, lo divide in blocchi immutabili e lascia che l'IA decida soltanto **dove tagliare**, **come chiamare le note** e **quali parole collegare**. Il corpo delle note è sempre una copia esatta dei blocchi: l'IA non può riscriverlo.
@@ -11,7 +13,7 @@ Logos prende un PDF, un DOCX o un Markdown, lo converte in un testo canonico, lo
 Requisiti: Python ≥ 3.12, [`uv`](https://docs.astral.sh/uv/), Omarchy 4.x. Per i DOCX serve `pandoc` (`sudo pacman -S pandoc`); per le scansioni, in una fase successiva, `tesseract`.
 
 ```bash
-git clone <repo> Logos
+git clone https://github.com/QiuYe5211314/Logos.git Logos
 cd Logos
 ./scripts/install.sh
 logos config init
@@ -69,6 +71,16 @@ omarchy bar put qiuye.logos --section right
 ```
 
 Con l'icona presente, `omarchy-shell shell summon qiuye.logos` apre lo stesso pannello. Scorciatoie: `Ctrl+Invio` azione primaria, `Ctrl+1/2/3` cambio passo.
+
+### Filtro indice nel grafo Obsidian
+
+Il repository include un piccolo plugin Obsidian che aggiunge la casella **“Nascondi indice Logos”** nella sezione **Filters** del grafo:
+
+```bash
+./scripts/install-obsidian-filter.sh /percorso/del/vault
+```
+
+Dopo aver ricaricato Obsidian: Grafo → ingranaggio → **Filters** → casella “Nascondi indice Logos”. In alternativa ci sono l’icona ribbon e il comando `Logos: nascondi/mostra indice nel grafo`.
 
 ## Regole dei link
 
