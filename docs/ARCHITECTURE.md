@@ -69,3 +69,7 @@ La radice del repository è il plugin (`manifest.json` + `BarWidget.qml`); l'eng
 vive in `engine/` e viene installato con `uv tool install --editable`, fuori
 dalla cartella plugin. Questo è obbligatorio perché `omarchy plugin validate`
 rifiuta symlink e `.venv` dentro un plugin.
+
+Il pannello è un `Panel` + `KeyboardPanel` agganciato all'icona, con tre viste
+(`PrepareStep`, `RunStep`, `ResultStep`) orchestrate da `LogosPanel.qml`.
+`logos jobs status JOB --json` alimenta riepilogo, costo e revisione.

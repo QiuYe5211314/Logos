@@ -570,12 +570,58 @@ def cmd_jobs(args: argparse.Namespace) -> int:
                 f"{len(job.subject):20}  {Path(job.source_path).name}"
             )
         return 0
+    if not args.job_id:
+        events.error("E_USAGE", "specifica un job id")
+        return 2
     job = store.load(args.job_id)
+    job_dir = store.job_dir(job.id)
+    plan = None
+    try:
+        plan = store.load_plan(job)
+    except JobError:
+        plan = None
+    reports = store.load_reports(job)
+    cost_path = job_dir / "cost.json"
+    cost = job.spent_cost_usd
+    if cost_path.exists():
+        try:
+            cost = CostLedger.model_validate(read_json(cost_path)).total_usd
+        except (ValueError, json.JSONDecodeError):
+            cost = job.spent_cost_usd
+    summary = {
+        "job": job.id,
+        "stage": job.stage.value,
+        "format": job.source_format.value,
+        "source": Path(job.source_path).name,
+        "vault": job.vault,
+        "subject": job.subject,
+        "mode": job.mode,
+        "pages": job.page_count,
+        "words": job.word_count,
+        "vision_model": job.vision_model,
+        "text_model": job.text_model,
+        "cost_usd": round(cost, 6),
+        "chapters": len(plan.chapters) if plan else 0,
+        "notes": len(plan.notes) if plan else 0,
+        "links_selected": sum(1 for link in plan.links if link.status == "selected") if plan else 0,
+        "links_proposed": len(plan.links) if plan else 0,
+        "formula_pages": sum(1 for report in reports if report.formula_count > 0),
+        "reviewed_pages": sum(1 for report in reports if report.reviewed),
+        "warnings": [*job.warnings, *(plan.warnings if plan else [])],
+        "preview": str(job_dir / "preview.html") if (job_dir / "preview.html").exists() else "",
+    }
+    if args.action == "status":
+        if args.json:
+            print(json.dumps(summary, ensure_ascii=False))
+        else:
+            events.info(json.dumps(summary, ensure_ascii=False, indent=2))
+        return 0
     events.info(
         json.dumps(
             {
                 **job.model_dump(mode="json"),
-                "dir": str(store.job_dir(job.id)),
+                "summary": summary,
+                "dir": str(job_dir),
             },
             ensure_ascii=False,
             indent=2,
@@ -778,7 +824,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_resume)
 
     p = sub.add_parser("jobs", parents=[common], help="elenca o mostra i job")
-    p.add_argument("action", choices=["list", "show"])
+    p.add_argument("action", choices=["list", "show", "status"])
     p.add_argument("job_id", nargs="?")
     p.set_defaults(func=cmd_jobs)
 

@@ -48,23 +48,24 @@ logos review <job> --mark 43,44,49
 
 logos apply <job> --yes
 logos verify <job> --vault
+logos jobs status <job> --json
 ```
 
-Il pannello Omarchy è un **popup nativo agganciato all'icona** (come Audio e Bluetooth), non più una finestra a tutto schermo. Espone gli stessi passi: file, vault, materia, modalità, **modello AI**, limite link, trascrizione, anteprima, scrittura, verifica.
+Il pannello Omarchy è un **popup nativo agganciato all'icona** (come Audio e Bluetooth), non una finestra a tutto schermo. È organizzato in tre passi:
 
-Logos compare nella **tabella dei widget** come `bar-widget`: click sull'icona libro apre il pannello. Per metterlo sulla barra:
+1. **Prepara** — file, vault, materia, modalità, modello AI, chiave e limite link.
+2. **Elabora** — riepilogo, avanzamento, trascrizione/organizzazione e revisione.
+3. **Risultato** — capitoli, note, link, formule, anteprima e scrittura nel vault.
+
+Ogni passo ha una sola azione primaria nel footer; le altre sono secondarie. La sezione **Modello AI** permette di scegliere separatamente il modello visione per i PDF (`deepseek-flash`) e il modello testo per organizzazione/link (`deepseek-flash` o `deepseek-v4-pro`), testarli e salvare la chiave API senza scriverla in chiaro nel terminale.
+
+Il plugin compare nella **tabella dei widget** come `bar-widget`. Click sull'icona libro per aprire il pannello; per metterlo sulla barra:
 
 ```bash
 omarchy bar put qiuye.logos --section right
 ```
 
-Con l'icona presente, il pannello è richiamabile anche con:
-
-```bash
-omarchy-shell shell summon qiuye.logos
-```
-
-Nella sezione **Modello AI** puoi scegliere separatamente il modello visione per i PDF (`deepseek-flash`) e il modello testo per organizzazione/link (`deepseek-flash` o `deepseek-v4-pro`), testarli e salvare la chiave API senza scriverla in chiaro nel terminale.
+Con l'icona presente, `omarchy-shell shell summon qiuye.logos` apre lo stesso pannello. Scorciatoie: `Ctrl+Invio` azione primaria, `Ctrl+1/2/3` cambio passo.
 
 ## Regole dei link
 
