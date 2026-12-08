@@ -1,23 +1,16 @@
+pragma ComponentBehavior: Bound
 import QtQuick
-import Quickshell
+import qs.Commons
 import qs.Ui
+import "ui"
 
-// Bar entry point for Logos. The full workflow lives in the standalone panel
-// (Main.qml); this widget only exposes the plugin in the bar-widget table and
-// summons that panel. Keeping the two entry points separate avoids creating a
-// second copy of the panel inside every bar instance.
-BarWidget {
+// Native Omarchy popup: the bar icon and the panel live in the same entry
+// point, so `omarchy-shell shell summon qiuye.logos` and a click on the bar
+// icon open the same KeyboardPanel anchored to the icon.
+Panel {
   id: root
   moduleName: "qiuye.logos"
-
-  readonly property string panelId: "qiuye.logos"
-
-  function summonPanel() {
-    if (root.bar && typeof root.bar.run === "function")
-      root.bar.run("omarchy-shell shell summon " + panelId + " '{}'")
-    else
-      Quickshell.execDetached(["omarchy-shell", "shell", "summon", panelId, "{}"])
-  }
+  ipcTarget: "qiuye.logos"
 
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
@@ -30,7 +23,24 @@ BarWidget {
     tooltipText: "Logos — documenti in note Obsidian"
     onPressed: function(mouseButton) {
       if (mouseButton === Qt.LeftButton)
-        root.summonPanel()
+        root.toggle()
+    }
+  }
+
+  KeyboardPanel {
+    id: panel
+    anchorItem: button
+    owner: root
+    bar: root.bar
+    open: root.opened
+    focusTarget: panel.loadedContent
+    contentWidth: panel.fittedContentWidth(Style.space(600))
+    contentHeight: panel.fittedContentHeight(panel.loadedContentHeight)
+
+    content: Component {
+      LogosPanel {
+        controller: root
+      }
     }
   }
 }

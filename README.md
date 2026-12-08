@@ -15,11 +15,17 @@ git clone <repo> Logos
 cd Logos
 ./scripts/install.sh
 logos config init
-printf '%s\n' "$DEEPSEEK_API_KEY" | logos config set-key
+omarchy bar put qiuye.logos --section right
 omarchy-shell shell summon qiuye.logos
 ```
 
-Lo script installa l'engine con `uv tool install --editable` **fuori** dalla cartella plugin: Omarchy rifiuta symlink e `.venv` dentro un plugin. La radice del repository è il plugin (`manifest.json` + `Main.qml`); l'engine è in `engine/`.
+La chiave si può mettere dal pannello (sezione **Modello AI**, campo mascherato) oppure con:
+
+```bash
+printf '%s\n' "$DEEPSEEK_API_KEY" | logos config set-key
+```
+
+Lo script installa l'engine con `uv tool install --editable` **fuori** dalla cartella plugin: Omarchy rifiuta symlink e `.venv` dentro un plugin. La radice del repository è il plugin (`manifest.json` + `BarWidget.qml`); l'engine è in `engine/`.
 
 ## Uso da terminale
 
@@ -44,19 +50,21 @@ logos apply <job> --yes
 logos verify <job> --vault
 ```
 
-Il pannello Omarchy espone gli stessi passi: file, vault, materia, modalità, limite link, trascrizione, anteprima, scrittura, verifica.
+Il pannello Omarchy è un **popup nativo agganciato all'icona** (come Audio e Bluetooth), non più una finestra a tutto schermo. Espone gli stessi passi: file, vault, materia, modalità, **modello AI**, limite link, trascrizione, anteprima, scrittura, verifica.
 
-Logos compare anche nella **tabella dei widget** come `bar-widget`: click sull'icona “Logos” apre il pannello. Per metterlo sulla barra:
+Logos compare nella **tabella dei widget** come `bar-widget`: click sull'icona libro apre il pannello. Per metterlo sulla barra:
 
 ```bash
 omarchy bar put qiuye.logos --section right
 ```
 
-Il pannello completo resta richiamabile anche con:
+Con l'icona presente, il pannello è richiamabile anche con:
 
 ```bash
 omarchy-shell shell summon qiuye.logos
 ```
+
+Nella sezione **Modello AI** puoi scegliere separatamente il modello visione per i PDF (`deepseek-flash`) e il modello testo per organizzazione/link (`deepseek-flash` o `deepseek-v4-pro`), testarli e salvare la chiave API senza scriverla in chiaro nel terminale.
 
 ## Regole dei link
 

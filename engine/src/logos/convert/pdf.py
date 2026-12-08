@@ -194,6 +194,7 @@ def transcribe_pdf(
     events: EventWriter,
     force: bool = False,
     tile_mode: str | None = None,
+    vision_model: str | None = None,
     spent_usd: float = 0.0,
     max_cost_usd: float | None = None,
 ) -> PdfTranscription:
@@ -206,6 +207,7 @@ def transcribe_pdf(
     mode = tile_mode or config.pdf.tile_mode
     if mode == "auto":
         mode = "full"
+    model_name = vision_model or config.provider.vision_model
 
     doc = pdfium.PdfDocument(path)
     page_count = len(doc)
@@ -241,7 +243,7 @@ def transcribe_pdf(
             cache_path = transcript_dir / f"page-{page_number:04d}.json"
             cache_key = {
                 "image_hashes": [sha256_file(item.path) for item in page_images],
-                "model": config.provider.vision_model,
+                "model": model_name,
                 "tile_mode": mode,
                 "prompt_version": PROMPT_VERSION,
             }
@@ -269,7 +271,7 @@ def transcribe_pdf(
             for tile in page_images:
                 prompt = _page_prompt(page_number, page_count, tile)
                 response = provider.transcribe_image(
-                    model=config.provider.vision_model,
+                    model=model_name,
                     system=TRANSCRIBE_SYSTEM,
                     user=prompt,
                     image_path=tile.path,

@@ -1,7 +1,7 @@
 .pragma library
 
-// Pure parsing/formatting for the NDJSON event stream. Kept out of Main.qml so
-// the panel never trusts a provider payload with QML markup.
+// Pure parsing/formatting for the NDJSON event stream. Kept out of the panel
+// QML so the panel never trusts a provider payload with QML markup.
 
 function parseLine(line) {
 	var value

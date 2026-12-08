@@ -73,6 +73,7 @@ def plan_auto(
     blocks: list[Block],
     subject: str,
     events: EventWriter,
+    text_model: str | None = None,
 ) -> tuple[Plan, list[LLMResponse]]:
     prompt = organize_user(
         subject=subject,
@@ -88,7 +89,7 @@ def plan_auto(
             user += "\n\nYour previous answer was invalid:\n" + "\n".join(errors[:6])
             user += "\nReturn a corrected JSON object with a contiguous, complete partition."
         response = provider.complete(
-            model=config.provider.text_model,
+            model=text_model or config.provider.text_model,
             system=ORGANIZE_SYSTEM,
             user=user,
             json_mode=config.provider.json_mode,
@@ -173,6 +174,7 @@ def generate_links(
     source: str,
     events: EventWriter,
     existing: dict[str, Note] | None = None,
+    text_model: str | None = None,
 ) -> tuple[list[LinkProposal], list[LLMResponse]]:
     all_notes = {note.id: note for note in plan.notes}
     targets = {**all_notes, **(existing or {})}
@@ -190,7 +192,7 @@ def generate_links(
         if not note_text.strip():
             continue
         response = provider.complete(
-            model=config.provider.text_model,
+            model=text_model or config.provider.text_model,
             system=LINKS_SYSTEM.replace("{max_proposals}", str(config.links.max_proposals_per_note)),
             user=links_user(
                 note_title=note.title,

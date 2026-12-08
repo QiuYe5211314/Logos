@@ -4,9 +4,12 @@ import argparse
 import json
 import shutil
 import sys
+import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
+
+from PIL import Image, ImageDraw, ImageFont
 
 from .ai import generate_links, plan_auto
 from .config import (
@@ -23,6 +26,7 @@ from .convert.pdf import inspect_pdf, transcribe_pdf
 from .events import EventWriter
 from .jobs import JobError, JobStore
 from .links import select_links
+from .model_catalog import models_for_provider
 from .models import CostEntry, CostLedger, Job, Plan, SourceFormat, Stage
 from .organize import PlanError, build_schema_plan
 from .preview import render_preview
@@ -171,8 +175,8 @@ def cmd_inspect(args: argparse.Namespace) -> int:
         page_count=page_count,
         word_count=word_count,
         provider=config.provider.name,
-        vision_model=config.provider.vision_model,
-        text_model=config.provider.text_model,
+        vision_model=args.vision_model or config.provider.vision_model,
+        text_model=args.text_model or config.provider.text_model,
     )
     job.estimated_cost_usd = round(estimated, 6) if estimated is not None else None
     store.save(job)
@@ -189,6 +193,8 @@ def cmd_inspect(args: argparse.Namespace) -> int:
         words=word_count,
         estimated_cost_usd=job.estimated_cost_usd,
         info=info_text,
+        vision_model=job.vision_model,
+        text_model=job.text_model,
     )
     if not config.provider.resolved_api_key():
         events.warning("W_KEY", "DeepSeek API key assente: la trascrizione PDF e i link AI non partiranno")
@@ -224,6 +230,7 @@ def cmd_transcribe(args: argparse.Namespace) -> int:
             config=config,
             events=events,
             force=getattr(args, "force", False),
+            vision_model=job.vision_model,
             spent_usd=job.spent_cost_usd,
             max_cost_usd=config.max_job_cost_usd,
         )
@@ -271,6 +278,7 @@ def cmd_organize(args: argparse.Namespace) -> int:
             blocks=blocks,
             subject=job.subject,
             events=events,
+            text_model=job.text_model,
         )
     else:
         if not any(block.type.value == "heading" for block in blocks):
@@ -296,6 +304,7 @@ def cmd_organize(args: argparse.Namespace) -> int:
                 source=source,
                 events=events,
                 existing=existing,
+                text_model=job.text_model,
             )
             responses.extend(link_responses)
             plan.links = proposals
@@ -591,6 +600,12 @@ def cmd_config(args: argparse.Namespace) -> int:
         if args.key == "provider.vision_model":
             print(config.provider.vision_model)
             return 0
+        if args.key == "provider.text_model":
+            print(config.provider.text_model)
+            return 0
+        if args.key == "provider.key_status":
+            print("presente" if config.provider.resolved_api_key() else "assente")
+            return 0
         events.error("E_KEY", f"chiave non supportata: {args.key}")
         return 2
     if args.action == "show":
@@ -636,8 +651,44 @@ def cmd_providers(args: argparse.Namespace) -> int:
         events.info(f"text_model: {config.provider.text_model}")
         events.info(f"api key: {'presente' if config.provider.resolved_api_key() else 'assente'}")
         return 0
+    if args.action == "status":
+        payload = {
+            "provider": config.provider.name,
+            "base_url": config.provider.base_url,
+            "key_present": bool(config.provider.resolved_api_key()),
+            "vision_model": config.provider.vision_model,
+            "text_model": config.provider.text_model,
+            "models": [model.model_dump() for model in models_for_provider(config.provider.name)],
+            "links": {"max_per_note": config.links.max_per_note},
+        }
+        if args.json:
+            print(json.dumps(payload, ensure_ascii=False))
+        else:
+            events.info(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
     if args.action == "test":
         provider = _provider(config, events)
+        if getattr(args, "vision", False):
+            with tempfile.TemporaryDirectory(prefix="logos-vision-") as tmp:
+                image_path = Path(tmp) / "probe.png"
+                image = Image.new("RGB", (400, 160), "white")
+                draw = ImageDraw.Draw(image)
+                try:
+                    font = ImageFont.load_default(size=48)
+                except TypeError:
+                    font = ImageFont.load_default()
+                draw.text((24, 48), "OK 42", fill="black", font=font)
+                image.save(image_path)
+                response = provider.transcribe_image(
+                    model=config.provider.vision_model,
+                    system="Reply with exactly the visible text. No commentary.",
+                    user="What text is visible in this image?",
+                    image_path=image_path,
+                    max_tokens=20,
+                    temperature=0.0,
+                )
+            events.info(f"vision OK ({config.provider.vision_model}): {truncate(response.text, 80)}")
+            return 0
         response = provider.complete(
             model=config.provider.text_model,
             system="Reply with the single word OK.",
@@ -645,7 +696,7 @@ def cmd_providers(args: argparse.Namespace) -> int:
             max_tokens=5,
             temperature=0.0,
         )
-        events.info(f"provider OK: {truncate(response.text, 80)}")
+        events.info(f"provider OK ({config.provider.text_model}): {truncate(response.text, 80)}")
         return 0
     return 2
 
@@ -664,6 +715,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--vault", required=True)
     p.add_argument("--subject", default="")
     p.add_argument("--mode", choices=["schema", "auto"], default="schema")
+    p.add_argument("--vision-model", default=None)
+    p.add_argument("--text-model", default=None)
     p.set_defaults(func=cmd_inspect)
 
     p = sub.add_parser("transcribe", parents=[common], help="converte/trascrive il documento")
@@ -727,7 +780,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_config)
 
     p = sub.add_parser("providers", parents=[common], help="provider AI")
-    p.add_argument("action", choices=["list", "test"])
+    p.add_argument("action", choices=["list", "status", "test"])
+    p.add_argument("--vision", action="store_true", help="prova il modello vision con un'immagine")
     p.set_defaults(func=cmd_providers)
 
     return parser

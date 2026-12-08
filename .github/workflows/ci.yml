@@ -35,5 +35,6 @@ jobs:
       - name: Plugin manifest JSON
         working-directory: .
         run: |
-          jq -e '.schemaVersion == 1 and .id == "qiuye.logos" and (.kinds | index("panel"))' manifest.json
-          test -f Main.qml
+          jq -e '.schemaVersion == 1 and .id == "qiuye.logos" and (.kinds | index("bar-widget"))' manifest.json
+          test -f BarWidget.qml
+          test -f ui/LogosPanel.qml

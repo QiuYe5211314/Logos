@@ -65,7 +65,7 @@ AI; PDF e link richiedono un provider.
 
 ## Plugin
 
-La radice del repository è il plugin (`manifest.json` + `Main.qml`); l'engine
+La radice del repository è il plugin (`manifest.json` + `BarWidget.qml`); l'engine
 vive in `engine/` e viene installato con `uv tool install --editable`, fuori
 dalla cartella plugin. Questo è obbligatorio perché `omarchy plugin validate`
 rifiuta symlink e `.venv` dentro un plugin.
