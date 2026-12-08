@@ -273,6 +273,11 @@ def cmd_organize(args: argparse.Namespace) -> int:
             events=events,
         )
     else:
+        if not any(block.type.value == "heading" for block in blocks):
+            events.warning(
+                "W_NO_HEADINGS",
+                "nessun heading riconosciuto: la modalità schema non può rispettare la struttura del documento",
+            )
         plan = build_schema_plan(
             source=source,
             blocks=blocks,
@@ -442,7 +447,7 @@ def cmd_apply(args: argparse.Namespace) -> int:
     if errors:
         write_json(store.job_dir(job.id) / "verify_after_apply.json", errors)
         events.error("E_VERIFY_AFTER", "; ".join(errors[:6]))
-        job.stage = Stage.failed
+        job.stage = Stage.organized
         job.error = "; ".join(errors[:3])
         store.save(job)
         return 5

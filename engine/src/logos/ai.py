@@ -223,7 +223,13 @@ def generate_links(
                 kind = LinkKind(str(raw.get("kind") or "related"))
             except ValueError:
                 kind = LinkKind.related
-            priority = int(raw.get("priority", 3))
+            kind_priority = {
+                LinkKind.definition: 0,
+                LinkKind.theorem_used: 1,
+                LinkKind.prerequisite: 2,
+                LinkKind.related: 3,
+            }
+            priority = kind_priority[kind]
             counter += 1
             proposal = LinkProposal(
                 id=f"L{counter:05d}",
