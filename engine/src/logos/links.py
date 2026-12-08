@@ -244,6 +244,12 @@ def resolve_link_proposal(
     settings: LinkSettings,
     target_text: str | None = None,
 ) -> LinkProposal:
+    if target_kind is NoteKind.section and proposal.kind is not LinkKind.related:
+        # A broad section cannot be an essential definition/theorem target.
+        # Keep the link as a related concept link instead of discarding it.
+        proposal.kind = LinkKind.related
+        proposal.priority = 3
+        proposal.essential = False
     if not is_precise_anchor(
         proposal.query,
         target_title=target_title,
