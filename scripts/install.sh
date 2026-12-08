@@ -21,6 +21,7 @@ mkdir -p "$PLUGIN_DIR"
 if [[ "$ROOT" != "$PLUGIN_DIR" ]]; then
   install -m 0644 "$ROOT/manifest.json" "$PLUGIN_DIR/manifest.json"
   install -m 0644 "$ROOT/Main.qml" "$PLUGIN_DIR/Main.qml"
+  install -m 0644 "$ROOT/BarWidget.qml" "$PLUGIN_DIR/BarWidget.qml"
   rm -rf "$PLUGIN_DIR/ui"
   cp -a "$ROOT/ui" "$PLUGIN_DIR/ui"
   if [[ -d "$ROOT/i18n" ]]; then

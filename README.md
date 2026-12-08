@@ -46,6 +46,18 @@ logos verify <job> --vault
 
 Il pannello Omarchy espone gli stessi passi: file, vault, materia, modalità, limite link, trascrizione, anteprima, scrittura, verifica.
 
+Logos compare anche nella **tabella dei widget** come `bar-widget`: click sull'icona “Logos” apre il pannello. Per metterlo sulla barra:
+
+```bash
+omarchy bar put qiuye.logos --section right
+```
+
+Il pannello completo resta richiamabile anche con:
+
+```bash
+omarchy-shell shell summon qiuye.logos
+```
+
 ## Regole dei link
 
 - Massimo **15 per nota** di partenza, nessun minimo; il limite è modificabile nel pannello.

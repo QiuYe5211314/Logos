@@ -6,9 +6,18 @@
   "author": "QiuYe",
   "license": "MIT",
   "description": "Trasforma PDF, DOCX e Markdown in note Obsidian collegate, senza riscrivere il testo.",
-  "kinds": ["panel"],
+  "kinds": ["panel", "bar-widget"],
   "activation": "on-demand",
   "entryPoints": {
-    "panel": "Main.qml"
+    "panel": "Main.qml",
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Logos",
+    "description": "Documenti in note Obsidian collegate, senza riscrivere il testo",
+    "category": "Tools",
+    "aliases": ["logos", "obsidian", "documenti", "note"],
+    "allowMultiple": false,
+    "defaultSection": "right"
   }
 }
