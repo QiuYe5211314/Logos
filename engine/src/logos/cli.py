@@ -1,0 +1,744 @@
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+from .ai import generate_links, plan_auto
+from .config import (
+    AppConfig,
+    config_path,
+    ensure_config,
+    load_config,
+    save_config,
+    set_api_key,
+)
+from .convert.docx import ConversionError, inspect_docx, transcribe_docx
+from .convert.markdown import inspect_markdown, transcribe_markdown
+from .convert.pdf import inspect_pdf, transcribe_pdf
+from .events import EventWriter
+from .jobs import JobError, JobStore
+from .links import select_links
+from .models import CostEntry, CostLedger, Job, Plan, SourceFormat, Stage
+from .organize import PlanError, build_schema_plan
+from .preview import render_preview
+from .providers import Provider, build_provider
+from .providers.base import LLMResponse, ProviderError
+from .render import (
+    render_index,
+    render_plan,
+    verify_rendered,
+)
+from .util import read_json, sha256_file, truncate, word_tokens, write_json
+from .vault import ConflictPolicy, Vault, VaultError
+
+
+def _common_parent() -> argparse.ArgumentParser:
+    parent = argparse.ArgumentParser(add_help=False)
+    parent.add_argument("--json", action="store_true", help="emit NDJSON events on stdout")
+    parent.add_argument("--quiet", action="store_true", help="suppress human progress")
+    parent.add_argument("--config", type=Path, default=None, help="config file path")
+    return parent
+
+
+def _load(args: argparse.Namespace) -> tuple[AppConfig, JobStore, EventWriter]:
+    config = load_config(args.config) if args.config else load_config()
+    store = JobStore(config)
+    events = EventWriter(json_mode=args.json, quiet=args.quiet)
+    return config, store, events
+
+
+def _record_cost(store: JobStore, job: Job, stage: str, responses: list[LLMResponse]) -> None:
+    ledger_path = store.job_dir(job.id) / "cost.json"
+    ledger = CostLedger()
+    if ledger_path.exists():
+        try:
+            ledger = CostLedger.model_validate(read_json(ledger_path))
+        except (ValueError, json.JSONDecodeError):
+            ledger = CostLedger()
+    for response in responses:
+        ledger.entries.append(
+            CostEntry(
+                stage=stage,
+                model=response.model,
+                input_tokens=response.input_tokens,
+                output_tokens=response.output_tokens,
+                image_tokens=response.image_tokens,
+                usd=response.cost_usd,
+            )
+        )
+    write_json(ledger_path, ledger.model_dump())
+    job.spent_cost_usd = ledger.total_usd
+    store.save(job)
+
+
+def _provider(config: AppConfig, events: EventWriter) -> Provider:
+    try:
+        return build_provider(config)
+    except ProviderError as exc:
+        events.error(exc.code, str(exc))
+        raise
+
+
+def _format_from_path(path: Path) -> SourceFormat:
+    suffix = path.suffix.lower()
+    if suffix in {".md", ".markdown"}:
+        return SourceFormat.markdown
+    if suffix == ".docx":
+        return SourceFormat.docx
+    if suffix == ".pdf":
+        return SourceFormat.pdf
+    raise JobError(f"formato non supportato: {suffix or path.name}")
+
+
+def _job_or_error(store: JobStore, job_id: str) -> Job:
+    return store.load(job_id)
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    config, store, events = _load(args)
+    checks: list[tuple[str, bool, str]] = []
+    checks.append(("config", config_path().exists(), str(config_path())))
+    key = config.provider.resolved_api_key()
+    checks.append(("api key", bool(key), "DEEPSEEK_API_KEY" if key else "assente"))
+    pandoc = shutil.which("pandoc")
+    checks.append(("pandoc", bool(pandoc), pandoc or "non installato (serve per DOCX)"))
+    tesseract = shutil.which("tesseract")
+    checks.append(("tesseract", bool(tesseract), tesseract or "opzionale, per scansioni"))
+    obsidian = shutil.which("obsidian")
+    checks.append(("obsidian", bool(obsidian), obsidian or "non trovato nel PATH"))
+    checks.append(("state", store.root.exists() or True, str(store.root)))
+    for name, ok, detail in checks:
+        events.info(f"{'OK ' if ok else '-- '} {name}: {detail}")
+    if not key:
+        events.info("Imposta DEEPSEEK_API_KEY per PDF/auto e per generare link.")
+    return 0
+
+
+def cmd_inspect(args: argparse.Namespace) -> int:
+    config, store, events = _load(args)
+    path = Path(args.file).expanduser().resolve()
+    if not path.exists():
+        events.error("E_FILE", f"file non trovato: {path}")
+        return 2
+    try:
+        source_format = _format_from_path(path)
+    except JobError as exc:
+        events.error("E_FORMAT", str(exc))
+        return 2
+    vault = Path(args.vault).expanduser() if args.vault else Path.cwd()
+    subject = args.subject or path.stem
+    source_hash = sha256_file(path)
+    page_count = 1
+    word_count = 0
+    estimated: float | None = None
+    info_text = ""
+    info: Any
+    if source_format is SourceFormat.pdf:
+        info = inspect_pdf(path)
+        page_count = info.page_count
+        word_count = info.word_count
+        tiles = {"full": 1, "halves": 2, "quadrants": 4}.get(config.pdf.tile_mode, 1)
+        input_tokens = page_count * (tiles * 1024 + 400)
+        output_tokens = page_count * 900
+        estimated = (
+            input_tokens / 1_000_000 * config.provider.input_price_per_mtok
+            + output_tokens / 1_000_000 * config.provider.output_price_per_mtok
+        )
+        info_text = (
+            f"{page_count} pagine, {word_count} parole, "
+            f"text layer su {info.text_layer_pages}/{page_count} pagine"
+        )
+    elif source_format is SourceFormat.docx:
+        info = inspect_docx(path)
+        word_count = info.word_count
+        info_text = f"{info.paragraph_count} paragrafi, {info.table_count} tabelle"
+    else:
+        info = inspect_markdown(path)
+        word_count = sum(len(word_tokens(block.text)) for block in info.blocks)
+        info_text = f"{len(info.blocks)} blocchi Markdown"
+    job = store.create(
+        source_path=path,
+        source_format=source_format.value,
+        source_hash=source_hash,
+        vault=vault,
+        subject=subject,
+        mode=args.mode,
+        page_count=page_count,
+        word_count=word_count,
+        provider=config.provider.name,
+        vision_model=config.provider.vision_model,
+        text_model=config.provider.text_model,
+    )
+    job.estimated_cost_usd = round(estimated, 6) if estimated is not None else None
+    store.save(job)
+    write_json(
+        store.job_dir(job.id) / "inspect.json",
+        {"info": info_text, "format": source_format.value, "estimated_cost_usd": job.estimated_cost_usd},
+    )
+    events.emit(
+        "job",
+        id=job.id,
+        stage=job.stage.value,
+        format=source_format.value,
+        pages=page_count,
+        words=word_count,
+        estimated_cost_usd=job.estimated_cost_usd,
+        info=info_text,
+    )
+    if not config.provider.resolved_api_key():
+        events.warning("W_KEY", "DeepSeek API key assente: la trascrizione PDF e i link AI non partiranno")
+    return 0
+
+
+def cmd_transcribe(args: argparse.Namespace) -> int:
+    config, store, events = _load(args)
+    job = _job_or_error(store, args.job)
+    job_dir = store.job_dir(job.id)
+    events.emit("phase", phase="transcribe", job=job.id)
+    result: Any
+    if job.source_format is SourceFormat.markdown:
+        result = transcribe_markdown(Path(job.source_path), job_dir)
+        store.save_blocks(job, result.blocks)
+        store.save_reports(job, result.reports)
+        job.page_count = 1
+        job.word_count = sum(len(word_tokens(b.text)) for b in result.blocks)
+    elif job.source_format is SourceFormat.docx:
+        result = transcribe_docx(Path(job.source_path), job_dir)
+        store.save_blocks(job, result.blocks)
+        store.save_reports(job, result.reports)
+        job.word_count = sum(len(word_tokens(b.text)) for b in result.blocks)
+        for warning in result.warnings:
+            job.warnings.append(warning)
+            events.warning("W_CONVERT", warning)
+    else:
+        provider = _provider(config, events)
+        result = transcribe_pdf(
+            path=Path(job.source_path),
+            job_dir=job_dir,
+            provider=provider,
+            config=config,
+            events=events,
+            force=getattr(args, "force", False),
+            spent_usd=job.spent_cost_usd,
+            max_cost_usd=config.max_job_cost_usd,
+        )
+        store.save_blocks(job, result.blocks)
+        store.save_reports(job, result.reports)
+        job.page_count = len(result.reports)
+        job.word_count = len(word_tokens(result.source))
+        _record_cost(store, job, "transcribe", result.cost_entries)
+        for warning in result.warnings:
+            job.warnings.append(warning)
+            events.warning("W_PDF", warning)
+    job.stage = Stage.transcribed
+    store.save(job)
+    events.emit(
+        "done",
+        job=job.id,
+        stage=job.stage.value,
+        pages=job.page_count,
+        words=job.word_count,
+        message="trascrizione completata",
+    )
+    return 0
+
+
+def _load_blocks_dict(store: JobStore, job: Job) -> dict:
+    blocks = store.load_blocks(job)
+    return {block.id: block for block in blocks}
+
+
+def cmd_organize(args: argparse.Namespace) -> int:
+    config, store, events = _load(args)
+    job = _job_or_error(store, args.job)
+    job_dir = store.job_dir(job.id)
+    source = store.source_text(job)
+    blocks = store.load_blocks(job)
+    events.emit("phase", phase="organize", job=job.id, mode=job.mode)
+    if getattr(args, "max_links", None) is not None:
+        config.links.max_per_note = max(0, min(50, int(args.max_links)))
+    responses: list[LLMResponse] = []
+    if job.mode == "auto":
+        provider = _provider(config, events)
+        plan, responses = plan_auto(
+            provider=provider,
+            config=config,
+            blocks=blocks,
+            subject=job.subject,
+            events=events,
+        )
+    else:
+        plan = build_schema_plan(
+            source=source,
+            blocks=blocks,
+            subject=job.subject,
+            settings=config.organize,
+        )
+    if not getattr(args, "no_links", False):
+        try:
+            provider = build_provider(config)
+            existing = Vault(Path(job.vault), job.subject).catalog()
+            proposals, link_responses = generate_links(
+                provider=provider,
+                config=config,
+                plan=plan,
+                blocks={block.id: block for block in blocks},
+                source=source,
+                events=events,
+                existing=existing,
+            )
+            responses.extend(link_responses)
+            plan.links = proposals
+        except ProviderError as exc:
+            plan.links = []
+            events.warning("W_LINKS", f"link non generati: {exc}")
+    else:
+        plan.links = []
+    store.save_plan(job, plan)
+    if responses:
+        _record_cost(store, job, "organize", responses)
+    reports = store.load_reports(job)
+    selected_count = sum(1 for link in plan.links if link.status == "selected")
+    preview = render_preview(
+        job_dir=job_dir,
+        job=job,
+        plan=plan,
+        reports=reports,
+        selected_count=selected_count,
+        spent_usd=job.spent_cost_usd,
+    )
+    job.stage = Stage.organized
+    store.save(job)
+    events.emit(
+        "done",
+        job=job.id,
+        stage=job.stage.value,
+        notes=len(plan.notes),
+        links=selected_count,
+        preview=str(preview),
+        message="organizzazione pronta; controlla l'anteprima",
+    )
+    return 0
+
+
+def _render_job(config: AppConfig, store: JobStore, job: Job) -> tuple[Plan, list, list]:
+    plan = store.load_plan(job)
+    blocks_list = store.load_blocks(job)
+    blocks = {block.id: block for block in blocks_list}
+    source = store.source_text(job)
+    rendered = render_plan(
+        source=source,
+        plan=plan,
+        blocks=blocks,
+        links=plan.links,
+        job=job,
+    )
+    return plan, rendered, blocks_list
+
+
+def cmd_preview(args: argparse.Namespace) -> int:
+    _config, store, events = _load(args)
+    job = _job_or_error(store, args.job)
+    plan = store.load_plan(job)
+    reports = store.load_reports(job)
+    selected_count = sum(1 for link in plan.links if link.status == "selected")
+    path = render_preview(
+        job_dir=store.job_dir(job.id),
+        job=job,
+        plan=plan,
+        reports=reports,
+        selected_count=selected_count,
+        spent_usd=job.spent_cost_usd,
+    )
+    events.emit("preview", job=job.id, path=str(path), notes=len(plan.notes), links=selected_count)
+    if args.open:
+        import subprocess
+
+        subprocess.Popen(["xdg-open", str(path)])
+    return 0
+
+
+def cmd_relink(args: argparse.Namespace) -> int:
+    """Re-select links from the stored proposals without calling the AI again."""
+    config, store, events = _load(args)
+    job = _job_or_error(store, args.job)
+    plan = store.load_plan(job)
+    blocks_list = store.load_blocks(job)
+    blocks = {block.id: block for block in blocks_list}
+    if getattr(args, "max_links", None) is not None:
+        config.links.max_per_note = max(0, min(50, int(args.max_links)))
+    targets = {note.id: note for note in plan.notes}
+    targets.update(Vault(Path(job.vault), job.subject).catalog())
+    select_links(plan.links, blocks, targets, config.links)
+    store.save_plan(job, plan)
+    selected = sum(1 for link in plan.links if link.status == "selected")
+    reports = store.load_reports(job)
+    preview = render_preview(
+        job_dir=store.job_dir(job.id),
+        job=job,
+        plan=plan,
+        reports=reports,
+        selected_count=selected,
+        spent_usd=job.spent_cost_usd,
+    )
+    events.emit(
+        "done",
+        job=job.id,
+        stage=job.stage.value,
+        links=selected,
+        preview=str(preview),
+        message="link riselezionati senza nuove chiamate AI",
+    )
+    return 0
+
+
+def cmd_apply(args: argparse.Namespace) -> int:
+    config, store, events = _load(args)
+    job = _job_or_error(store, args.job)
+    plan, rendered, blocks_list = _render_job(config, store, job)
+    blocks = {block.id: block for block in blocks_list}
+    source = store.source_text(job)
+    if job.source_format is SourceFormat.pdf:
+        reports = store.load_reports(job)
+        unreviewed = [r.page for r in reports if r.formula_count > 0 and not r.reviewed]
+        if unreviewed:
+            message = f"pagine con formule non ancora riviste: {unreviewed[:12]}"
+            if getattr(args, "require_review", False):
+                events.error("E_REVIEW", message)
+                return 5
+            events.warning("W_REVIEW", message)
+    index = render_index(plan=plan, job=job)
+    verify = verify_rendered(source=source, plan=plan, blocks=blocks, links=plan.links, rendered=rendered)
+    write_json(store.job_dir(job.id) / "verify.json", verify.model_dump())
+    if not verify.ok:
+        events.error("E_VERIFY", "; ".join(verify.errors[:6]))
+        return 5
+    if not args.yes and not getattr(args, "dry_run", False):
+        events.info("Anteprima pronta. Rilancia con --yes per scrivere nel vault.")
+        events.emit("preview", job=job.id, notes=len(plan.notes), links=sum(1 for link in plan.links if link.status == "selected"))
+        return 2
+    vault = Vault(Path(job.vault), job.subject)
+    try:
+        result = vault.apply(
+            job=job,
+            plan=plan,
+            rendered=rendered,
+            index=index,
+            policy=getattr(args, "policy", ConflictPolicy.ABORT),
+            dry_run=getattr(args, "dry_run", False),
+        )
+    except VaultError as exc:
+        events.error("E_VAULT", str(exc))
+        return 6
+    if getattr(args, "dry_run", False):
+        events.emit("done", job=job.id, message=f"dry-run: {len(rendered)} note", conflicts=result.conflicts)
+        return 0
+    errors = vault.verify_files([*rendered, index])
+    if errors:
+        write_json(store.job_dir(job.id) / "verify_after_apply.json", errors)
+        events.error("E_VERIFY_AFTER", "; ".join(errors[:6]))
+        job.stage = Stage.failed
+        job.error = "; ".join(errors[:3])
+        store.save(job)
+        return 5
+    job.stage = Stage.verified
+    store.save(job)
+    write_json(store.job_dir(job.id) / "verify_after_apply.json", [])
+    events.emit(
+        "done",
+        job=job.id,
+        stage=job.stage.value,
+        written=len(result.written),
+        skipped=result.skipped,
+        backups=[str(path) for path in result.backups],
+        message="note scritte e verificate",
+    )
+    return 0
+
+
+def cmd_review(args: argparse.Namespace) -> int:
+    _config, store, events = _load(args)
+    job = _job_or_error(store, args.job)
+    reports = store.load_reports(job)
+    if not reports:
+        events.error("E_REVIEW", "nessuna pagina da revisionare")
+        return 2
+    if args.all:
+        for report in reports:
+            report.reviewed = True
+    else:
+        pages = set()
+        for item in args.mark.split(",") if args.mark else []:
+            item = item.strip()
+            if item.isdigit():
+                pages.add(int(item))
+        if not pages:
+            events.error("E_REVIEW", "usa --mark 1,2 oppure --all")
+            return 2
+        for report in reports:
+            if report.page in pages:
+                report.reviewed = True
+    store.save_reports(job, reports)
+    for report in reports:
+        events.emit(
+            "review",
+            job=job.id,
+            page=report.page,
+            reviewed=report.reviewed,
+            formulas=report.formula_count,
+        )
+    events.emit(
+        "done",
+        job=job.id,
+        stage=job.stage.value,
+        reviewed=sum(1 for report in reports if report.reviewed),
+        total=len(reports),
+        message="revisione registrata",
+    )
+    return 0
+
+
+def cmd_verify(args: argparse.Namespace) -> int:
+    config, store, events = _load(args)
+    job = _job_or_error(store, args.job)
+    plan, rendered, blocks_list = _render_job(config, store, job)
+    blocks = {block.id: block for block in blocks_list}
+    source = store.source_text(job)
+    report = verify_rendered(source=source, plan=plan, blocks=blocks, links=plan.links, rendered=rendered)
+    write_json(store.job_dir(job.id) / "verify.json", report.model_dump())
+    if args.vault:
+        vault = Vault(Path(job.vault), job.subject)
+        errors = vault.verify_files(rendered)
+        if errors:
+            report.ok = False
+            report.errors.extend(errors)
+    events.emit(
+        "done" if report.ok else "error",
+        job=job.id,
+        ok=report.ok,
+        checks=[check.model_dump() for check in report.checks],
+        errors=report.errors,
+        message="verifica superata" if report.ok else "verifica fallita",
+    )
+    return 0 if report.ok else 5
+
+
+def cmd_resume(args: argparse.Namespace) -> int:
+    _config, store, events = _load(args)
+    job = _job_or_error(store, args.job)
+    if job.stage in {Stage.inspected, Stage.failed}:
+        return cmd_transcribe(args)
+    if job.stage is Stage.transcribed:
+        return cmd_organize(args)
+    if job.stage is Stage.organized:
+        if args.yes:
+            return cmd_apply(args)
+        events.info("Job organizzato. Usa `logos apply JOB --yes` per scrivere.")
+        return 0
+    if job.stage in {Stage.applied, Stage.verified}:
+        events.info("Job già scritto. Usa `logos verify JOB` per ricontrollare.")
+        return 0
+    events.error("E_STAGE", f"stage non riprendibile: {job.stage.value}")
+    return 2
+
+
+def cmd_jobs(args: argparse.Namespace) -> int:
+    _config, store, events = _load(args)
+    if args.action == "list":
+        for job in store.list_jobs():
+            events.info(
+                f"{job.id}  {job.stage.value:10}  {job.source_format.value:8}  "
+                f"{len(job.subject):20}  {Path(job.source_path).name}"
+            )
+        return 0
+    job = store.load(args.job_id)
+    events.info(
+        json.dumps(
+            {
+                **job.model_dump(mode="json"),
+                "dir": str(store.job_dir(job.id)),
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0
+
+
+def cmd_config(args: argparse.Namespace) -> int:
+    config, _store, events = _load(args)
+    if args.action == "init":
+        path = ensure_config(args.config)
+        events.info(f"config: {path}")
+        return 0
+    if args.action == "path":
+        events.info(str(config_path()))
+        return 0
+    if args.action == "get":
+        if args.key == "links.max_per_note":
+            print(config.links.max_per_note)
+            return 0
+        if args.key == "provider.vision_model":
+            print(config.provider.vision_model)
+            return 0
+        events.error("E_KEY", f"chiave non supportata: {args.key}")
+        return 2
+    if args.action == "show":
+        data = config.model_dump()
+        data["provider"]["api_key"] = "<redacted>" if config.provider.api_key else None
+        events.info(json.dumps(data, ensure_ascii=False, indent=2))
+        return 0
+    if args.action == "set-key":
+        key = sys.stdin.readline().strip()
+        if not key:
+            events.error("E_KEY", "nessuna chiave letta da stdin")
+            return 2
+        path = set_api_key(key, args.config)
+        events.info(f"chiave salvata in {path} (0600)")
+        return 0
+    if args.action == "set":
+        if not args.key or args.value is None:
+            events.error("E_USAGE", "usa `config set chiave valore`")
+            return 2
+        config = load_config(args.config)
+        # Support only the documented link limit and model knobs here.
+        if args.key == "links.max_per_note":
+            config.links.max_per_note = int(args.value)
+        elif args.key == "provider.vision_model":
+            config.provider.vision_model = args.value
+        elif args.key == "provider.text_model":
+            config.provider.text_model = args.value
+        else:
+            events.error("E_KEY", f"chiave non supportata: {args.key}")
+            return 2
+        save_config(config, args.config)
+        events.info(f"{args.key} = {args.value}")
+        return 0
+    return 2
+
+
+def cmd_providers(args: argparse.Namespace) -> int:
+    config, _store, events = _load(args)
+    if args.action == "list":
+        events.info(f"provider: {config.provider.name}")
+        events.info(f"base_url: {config.provider.base_url}")
+        events.info(f"vision_model: {config.provider.vision_model}")
+        events.info(f"text_model: {config.provider.text_model}")
+        events.info(f"api key: {'presente' if config.provider.resolved_api_key() else 'assente'}")
+        return 0
+    if args.action == "test":
+        provider = _provider(config, events)
+        response = provider.complete(
+            model=config.provider.text_model,
+            system="Reply with the single word OK.",
+            user="Test.",
+            max_tokens=5,
+            temperature=0.0,
+        )
+        events.info(f"provider OK: {truncate(response.text, 80)}")
+        return 0
+    return 2
+
+
+def build_parser() -> argparse.ArgumentParser:
+    common = _common_parent()
+    parser = argparse.ArgumentParser(prog="logos", description="Documenti in note Obsidian senza riscrivere il testo.")
+    parser.add_argument("--version", action="version", version="logos 0.1.0")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("doctor", parents=[common], help="controlla ambiente e configurazione")
+    p.set_defaults(func=cmd_doctor)
+
+    p = sub.add_parser("inspect", parents=[common], help="crea un job e stima costo/pagine")
+    p.add_argument("file")
+    p.add_argument("--vault", required=True)
+    p.add_argument("--subject", default="")
+    p.add_argument("--mode", choices=["schema", "auto"], default="schema")
+    p.set_defaults(func=cmd_inspect)
+
+    p = sub.add_parser("transcribe", parents=[common], help="converte/trascrive il documento")
+    p.add_argument("job")
+    p.add_argument("--force", action="store_true")
+    p.set_defaults(func=cmd_transcribe)
+
+    p = sub.add_parser("organize", parents=[common], help="crea note e link")
+    p.add_argument("job")
+    p.add_argument("--no-links", action="store_true")
+    p.add_argument("--max-links", type=int, default=None)
+    p.set_defaults(func=cmd_organize)
+
+    p = sub.add_parser("preview", parents=[common], help="genera l'anteprima HTML")
+    p.add_argument("job")
+    p.add_argument("--open", action="store_true")
+    p.set_defaults(func=cmd_preview)
+
+    p = sub.add_parser("relink", parents=[common], help="riseleziona i link già proposti, senza AI")
+    p.add_argument("job")
+    p.add_argument("--max-links", type=int, default=None)
+    p.set_defaults(func=cmd_relink)
+
+    p = sub.add_parser("apply", parents=[common], help="scrive le note nel vault")
+    p.add_argument("job")
+    p.add_argument("--yes", action="store_true")
+    p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--require-review", action="store_true")
+    p.add_argument(
+        "--policy",
+        choices=[ConflictPolicy.ABORT, ConflictPolicy.RENAME, ConflictPolicy.SKIP, ConflictPolicy.OVERWRITE],
+        default=ConflictPolicy.ABORT,
+    )
+    p.set_defaults(func=cmd_apply)
+
+    p = sub.add_parser("verify", parents=[common], help="verifica l'invariante del testo")
+    p.add_argument("job")
+    p.add_argument("--vault", action="store_true", help="controlla anche i file scritti nel vault")
+    p.set_defaults(func=cmd_verify)
+
+    p = sub.add_parser("review", parents=[common], help="registra la revisione visiva delle pagine")
+    p.add_argument("job")
+    p.add_argument("--mark", default="", help="pagine separate da virgola, es. 3,4,5")
+    p.add_argument("--all", action="store_true")
+    p.set_defaults(func=cmd_review)
+
+    p = sub.add_parser("resume", parents=[common], help="riprende il job dallo stage corrente")
+    p.add_argument("job")
+    p.add_argument("--yes", action="store_true")
+    p.set_defaults(func=cmd_resume)
+
+    p = sub.add_parser("jobs", parents=[common], help="elenca o mostra i job")
+    p.add_argument("action", choices=["list", "show"])
+    p.add_argument("job_id", nargs="?")
+    p.set_defaults(func=cmd_jobs)
+
+    p = sub.add_parser("config", parents=[common], help="gestisce la configurazione")
+    p.add_argument("action", choices=["init", "path", "show", "set-key", "set", "get"])
+    p.add_argument("key", nargs="?")
+    p.add_argument("value", nargs="?")
+    p.set_defaults(func=cmd_config)
+
+    p = sub.add_parser("providers", parents=[common], help="provider AI")
+    p.add_argument("action", choices=["list", "test"])
+    p.set_defaults(func=cmd_providers)
+
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        return int(args.func(args))
+    except ProviderError as exc:
+        print(f"error [{exc.code}]: {exc}", file=sys.stderr)
+        return 3
+    except (JobError, PlanError, ConversionError, VaultError, FileNotFoundError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        print("interrotto; il job è riprendibile con `logos resume`", file=sys.stderr)
+        return 130

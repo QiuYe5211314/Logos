@@ -1,0 +1,95 @@
+# Logos
+
+**Documenti → note Obsidian collegate, senza riscrivere il testo.**
+
+Logos prende un PDF, un DOCX o un Markdown, lo converte in un testo canonico, lo divide in blocchi immutabili e lascia che l'IA decida soltanto **dove tagliare**, **come chiamare le note** e **quali parole collegare**. Il corpo delle note è sempre una copia esatta dei blocchi: l'IA non può riscriverlo.
+
+> **Stato:** motore CLI e pannello Omarchy funzionanti su Markdown e PDF; DOCX richiede `pandoc`. Lo spike qualità sulle formule PDF con DeepSeek è pronto ma non ancora eseguito perché manca la chiave API.
+
+## Installazione
+
+Requisiti: Python ≥ 3.12, [`uv`](https://docs.astral.sh/uv/), Omarchy 4.x. Per i DOCX serve `pandoc` (`sudo pacman -S pandoc`); per le scansioni, in una fase successiva, `tesseract`.
+
+```bash
+git clone <repo> Logos
+cd Logos
+./scripts/install.sh
+logos config init
+printf '%s\n' "$DEEPSEEK_API_KEY" | logos config set-key
+omarchy-shell shell summon qiuye.logos
+```
+
+Lo script installa l'engine con `uv tool install --editable` **fuori** dalla cartella plugin: Omarchy rifiuta symlink e `.venv` dentro un plugin. La radice del repository è il plugin (`manifest.json` + `Main.qml`); l'engine è in `engine/`.
+
+## Uso da terminale
+
+```bash
+# Crea il job e stima pagine/parole/costo (non chiama l'AI)
+logos inspect "documento.pdf" --vault ~/Vault --subject "Analisi Matematica" --mode schema
+
+# Converte o trascrive; per PDF usa DeepSeek vision
+logos transcribe <job>
+
+# Crea note e link, poi anteprima HTML
+logos organize <job>
+
+# Cambia il limite di link senza richiamare l'AI
+logos relink <job> --max-links 20
+
+# Revisione visiva delle pagine (PDF)
+logos review <job> --mark 43,44,49
+# oppure: logos review <job> --all
+
+logos apply <job> --yes
+logos verify <job> --vault
+```
+
+Il pannello Omarchy espone gli stessi passi: file, vault, materia, modalità, limite link, trascrizione, anteprima, scrittura, verifica.
+
+## Regole dei link
+
+- Massimo **15 per nota** di partenza, nessun minimo; il limite è modificabile nel pannello.
+- Una sola volta per nota di destinazione, alla prima occorrenza utile.
+- Niente link in titoli, formule, code block, link esistenti o tabelle (le tabelle sono disattivate di default).
+- Solo concetti precisi: l'anchor deve corrispondere al titolo/alias della nota di destinazione; le parole generiche (“funzione”, “limite”, “derivata”…) da sole sono rifiutate.
+- Le note di destinazione sono definizioni, teoremi o metodi. I link “related” hanno priorità inferiore.
+- Se le proposte superano il limite, restano prima definizioni e teoremi usati nella dimostrazione, poi i prerequisiti, poi i related. Le proposte scartate restano salvate: alzare il limite e usare `logos relink` non richiama l'AI.
+- `logos organize` chiede all'AI nuovi candidati; `logos relink` riseleziona quelli già presenti.
+
+## Testo e verifiche
+
+Per Markdown il testo è copiato byte per byte. Per PDF/DOCX la conversione è l'unico passaggio lossy: viene mostrata e controllata, poi congelata. Da lì in poi:
+
+1. ogni nota è una partizione contigua di `source.md`;
+2. l'IA restituisce solo ID dei blocchi, titoli e anchor;
+3. `verify` ricostruisce le note e confronta il testo con `source.md`;
+4. un test property-based riprova l'invariante su testi, partizioni e link casuali.
+
+Per i PDF il text layer è usato per il controllo parole; le formule sono verificate **solo visivamente**. La copertura parole è un segnale, non una certificazione.
+
+## Spike PDF (M0)
+
+Con la chiave DeepSeek configurata:
+
+```bash
+uv run --project engine python scripts/spike_pdf.py \
+  "/percorso/formule.pdf" --pages 43,44,49,53 --dpi 200
+```
+
+Confronta pagina intera, due metà e 2×2 tile sullo stesso campione; salva i
+markdown e un `report.json` con copertura parole, latenza, costo e formule
+rilevate. Il PDF non viene copiato nel repository.
+
+## Privacy e licenze
+
+Il contenuto dei documenti viene inviato al provider AI configurato. Per documenti riservati usa un endpoint locale compatibile OpenAI. Non importare materiale di cui non possiedi i diritti.
+
+La chiave API non va mai nel repository: usa `DEEPSEEK_API_KEY` o `~/.config/logos/config.toml` con permessi `0600`. Vedi [THIRD_PARTY.md](THIRD_PARTY.md): il progetto evita PyMuPDF (AGPL); pandoc è una dipendenza esterna GPL, non bundlata. La licenza di Logos è MIT.
+
+## Documentazione
+
+- [Architettura](docs/ARCHITECTURE.md)
+- [Contratto di preservazione](docs/PRESERVATION.md)
+- [Roadmap](docs/ROADMAP.md)
+- [Sicurezza](SECURITY.md)
+- [Licenze di terze parti](THIRD_PARTY.md)

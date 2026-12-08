@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "qiuye.logos",
+  "name": "Logos",
+  "version": "0.1.0",
+  "author": "QiuYe",
+  "license": "MIT",
+  "description": "Trasforma PDF, DOCX e Markdown in note Obsidian collegate, senza riscrivere il testo.",
+  "kinds": ["panel"],
+  "activation": "on-demand",
+  "entryPoints": {
+    "panel": "Main.qml"
+  }
+}

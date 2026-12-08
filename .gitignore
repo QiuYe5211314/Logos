@@ -1,0 +1,36 @@
+# Python
+engine/.venv/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.hypothesis/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# Local configuration and secrets
+.env
+config.toml
+*.local.toml
+*.key
+
+# Logos runtime data
+jobs/
+vaults/
+.logos/
+*.job.json
+
+# User documents (never publish course notes)
+*.pdf
+*.docx
+*.doc
+!engine/tests/fixtures/**/*.pdf
+!engine/tests/fixtures/**/*.docx
+
+# Editors / OS
+.DS_Store
+*.swp

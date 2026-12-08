@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - name: Set up Python
+        run: uv python install 3.13
+      - name: Install dependencies
+        run: uv sync --python 3.13
+      - name: Ruff
+        run: uv run ruff check src tests
+      - name: Mypy
+        run: uv run mypy src
+      - name: Tests
+        run: uv run pytest -q
+      - name: Forbidden AGPL dependencies
+        run: |
+          if grep -Eiq 'pymupdf|pymupdf4llm|mineru|marker-pdf' uv.lock; then
+            echo "AGPL/forbidden dependency found in uv.lock" >&2
+            exit 1
+          fi
+      - name: Plugin manifest JSON
+        working-directory: .
+        run: |
+          jq -e '.schemaVersion == 1 and .id == "qiuye.logos" and (.kinds | index("panel"))' manifest.json
+          test -f Main.qml

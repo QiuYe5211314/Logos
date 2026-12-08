@@ -1,0 +1,47 @@
+# Configurazione di esempio — copia in ~/.config/logos/config.toml
+# La chiave può stare qui (file 0600) oppure in DEEPSEEK_API_KEY.
+# Non committare mai il file con la chiave.
+
+[provider]
+name = "deepseek"
+base_url = "https://api.deepseek.com"
+api_key_env = "DEEPSEEK_API_KEY"
+# vision_model deve accettare immagini; deepseek-v4-pro è solo testo.
+vision_model = "deepseek-flash"
+text_model = "deepseek-flash"
+timeout_s = 180
+max_retries = 3
+json_mode = true
+# Prezzi indicativi, modificabili: servono per la stima, non sono una fattura.
+input_price_per_mtok = 0.30
+output_price_per_mtok = 1.20
+
+[links]
+# Massimo per nota di partenza; 0 = nessun link. Nessun minimo.
+max_per_note = 15
+max_per_block = 2
+allow_related = true
+allow_tables = false
+max_proposals_per_note = 40
+# Le parole generiche non possono essere anchor da sole.
+generic_terms = [
+  "funzione", "funzioni", "limite", "limiti", "derivata", "derivate",
+  "integrale", "integrali", "insieme", "insiemi", "numero", "numeri",
+  "punto", "punti", "valore", "valori", "teorema", "teoremi",
+  "definizione", "definizioni", "dimostrazione", "dimostrazioni",
+]
+
+[pdf]
+dpi = 200
+# full | halves | quadrants | auto (auto = full finché lo spike non decide)
+tile_mode = "full"
+tile_overlap = 0.12
+max_output_tokens = 8192
+concurrency = 2
+temperature = 0.0
+
+[organize]
+max_note_words = 3000
+max_note_blocks = 120
+
+max_job_cost_usd = 1.00
