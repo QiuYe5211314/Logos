@@ -1,0 +1,9 @@
+{
+  "id": "logos-graph-filter",
+  "name": "Logos Graph Filter",
+  "version": "0.1.0",
+  "minAppVersion": "1.5.0",
+  "description": "Aggiunge un toggle per nascondere le note indice Logos dal grafo.",
+  "author": "QiuYe",
+  "isDesktopOnly": true
+}
