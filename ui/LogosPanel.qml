@@ -315,6 +315,11 @@ Item {
       root.runAction(["logos", "relink", root.jobId, "--max-links", String(root.maxLinks), "--json"])
   }
 
+  function generateLinks() {
+    if (root.jobId !== "")
+      root.runAction(["logos", "link", root.jobId, "--max-links", String(root.maxLinks), "--json"])
+  }
+
   function markReviewed() {
     if (root.jobId !== "") root.runAction(["logos", "review", root.jobId, "--all", "--json"])
   }

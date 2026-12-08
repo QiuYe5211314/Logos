@@ -39,7 +39,10 @@ logos transcribe <job>
 # Crea note e link, poi anteprima HTML
 logos organize <job>
 
-# Cambia il limite di link senza richiamare l'AI
+# Crea i link su un piano già esistente, senza rifare la struttura
+logos link <job> --max-links 15
+
+# Riseleziona i link già proposti, senza richiamare l'AI
 logos relink <job> --max-links 20
 
 # Revisione visiva delle pagine (PDF)

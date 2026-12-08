@@ -20,6 +20,7 @@ from .organize import (
     PlanError,
     _make_note,
     _unique_folder,
+    normalize_plan_kinds,
     validate_plan,
 )
 from .prompts import LINKS_SYSTEM, ORGANIZE_SYSTEM, links_user, organize_user
@@ -61,6 +62,14 @@ def _chunk_note_blocks(blocks: list[Block], max_blocks: int) -> list[list[Block]
     if current:
         chunks.append(current)
     return chunks or [blocks]
+
+
+def _target_text(target: Note, blocks: dict[str, Block]) -> str:
+    return "\n".join(
+        blocks[block_id].text
+        for block_id in target.block_ids
+        if block_id in blocks
+    )
 
 
 def _catalogue(notes: Iterable[Note], extra: dict[str, Note] | None = None) -> str:
@@ -187,6 +196,7 @@ def _build_plan_from_ai(
         notes.append(note)
 
     plan = Plan(mode=mode, chapters=chapters, notes=notes)
+    normalize_plan_kinds(plan)
     errors = validate_plan(plan, blocks)
     if errors:
         raise PlanError("; ".join(errors))
@@ -318,6 +328,7 @@ def generate_links(
                     target_title=target.title,
                     target_aliases=target.aliases,
                     target_kind=target.kind,
+                    target_text=_target_text(target, blocks),
                     settings=config.links,
                 )
                 proposals.append(proposal)

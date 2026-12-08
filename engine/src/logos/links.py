@@ -200,6 +200,7 @@ def is_precise_anchor(
     target_kind: NoteKind,
     link_kind: LinkKind,
     settings: LinkSettings,
+    target_text: str | None = None,
 ) -> bool:
     normalized_anchor = _normalize_term(anchor)
     if not normalized_anchor:
@@ -221,7 +222,16 @@ def is_precise_anchor(
             continue
         if _phrase_in(normalized_anchor, candidate) or _phrase_in(candidate, normalized_anchor):
             return True
-    return False
+    # A section note can be a broad container ("I Limiti") while the precise
+    # concept ("teorema del confronto") lives in its body. For a related link,
+    # accept a multi-word concept when it is actually present in the target.
+    return bool(
+        link_kind is LinkKind.related
+        and target_kind is NoteKind.section
+        and len(words) >= 2
+        and target_text
+        and _phrase_in(normalized_anchor, _normalize_term(target_text))
+    )
 
 
 def resolve_link_proposal(
@@ -232,6 +242,7 @@ def resolve_link_proposal(
     target_aliases: Iterable[str],
     target_kind: NoteKind,
     settings: LinkSettings,
+    target_text: str | None = None,
 ) -> LinkProposal:
     if not is_precise_anchor(
         proposal.query,
@@ -240,6 +251,7 @@ def resolve_link_proposal(
         target_kind=target_kind,
         link_kind=proposal.kind,
         settings=settings,
+        target_text=target_text,
     ):
         proposal.status = "unresolved"
         return proposal

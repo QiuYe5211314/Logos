@@ -370,6 +370,20 @@ def plan_note_map(plan: Plan) -> dict[str, Note]:
     return {note.id: note for note in plan.notes}
 
 
+def normalize_plan_kinds(plan: Plan) -> Plan:
+    """Fill missing/auto-plan kinds from the note title.
+
+    An automatic plan often labels every note "section"; without types, all
+    definition/theorem links are rejected. The title is a safe local signal.
+    """
+    for note in plan.notes:
+        if note.kind is NoteKind.section:
+            inferred = infer_note_kind(note.title)
+            if inferred is not NoteKind.section:
+                note.kind = inferred
+    return plan
+
+
 def note_body(source: str, note: Note, blocks: dict[str, Block]) -> tuple[str, int]:
     first = blocks[note.start_block]
     last = blocks[note.end_block]

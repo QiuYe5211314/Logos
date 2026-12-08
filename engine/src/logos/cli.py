@@ -25,10 +25,10 @@ from .convert.markdown import inspect_markdown, transcribe_markdown
 from .convert.pdf import inspect_pdf, transcribe_pdf
 from .events import EventWriter
 from .jobs import JobError, JobStore
-from .links import select_links
+from .links import resolve_link_proposal, select_links
 from .model_catalog import models_for_provider
 from .models import CostEntry, CostLedger, Job, Plan, SourceFormat, Stage
-from .organize import PlanError, build_schema_plan
+from .organize import PlanError, build_schema_plan, normalize_plan_kinds
 from .preview import render_preview
 from .providers import Provider, build_provider
 from .providers.base import LLMResponse, ProviderError
@@ -382,6 +382,55 @@ def cmd_preview(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_link(args: argparse.Namespace) -> int:
+    """Generate links for an existing plan without rebuilding its structure."""
+    config, store, events = _load(args)
+    job = _job_or_error(store, args.job)
+    plan = store.load_plan(job)
+    blocks_list = store.load_blocks(job)
+    blocks = {block.id: block for block in blocks_list}
+    source = store.source_text(job)
+    if getattr(args, "max_links", None) is not None:
+        config.links.max_per_note = max(0, min(50, int(args.max_links)))
+    normalize_plan_kinds(plan)
+    provider = _provider(config, events)
+    existing = Vault(Path(job.vault), job.subject).catalog()
+    proposals, responses = generate_links(
+        provider=provider,
+        config=config,
+        plan=plan,
+        blocks=blocks,
+        source=source,
+        events=events,
+        existing=existing,
+        text_model=job.text_model,
+    )
+    plan.links = proposals
+    store.save_plan(job, plan)
+    _record_cost(store, job, "links", responses)
+    selected = sum(1 for proposal in proposals if proposal.status == "selected")
+    reports = store.load_reports(job)
+    preview = render_preview(
+        job_dir=store.job_dir(job.id),
+        job=job,
+        plan=plan,
+        reports=reports,
+        selected_count=selected,
+        spent_usd=job.spent_cost_usd,
+    )
+    job.stage = Stage.organized
+    store.save(job)
+    events.emit(
+        "done",
+        job=job.id,
+        stage=job.stage.value,
+        links=selected,
+        preview=str(preview),
+        message="link generati sul piano esistente",
+    )
+    return 0
+
+
 def cmd_relink(args: argparse.Namespace) -> int:
     """Re-select links from the stored proposals without calling the AI again."""
     config, store, events = _load(args)
@@ -391,8 +440,33 @@ def cmd_relink(args: argparse.Namespace) -> int:
     blocks = {block.id: block for block in blocks_list}
     if getattr(args, "max_links", None) is not None:
         config.links.max_per_note = max(0, min(50, int(args.max_links)))
+    normalize_plan_kinds(plan)
     targets = {note.id: note for note in plan.notes}
     targets.update(Vault(Path(job.vault), job.subject).catalog())
+    # Re-resolve the stored anchors after kind/title improvements; this is
+    # local and costs no AI call.
+    for proposal in plan.links:
+        target = targets.get(proposal.target_note)
+        block = blocks.get(proposal.block_id)
+        if target is None or block is None or not proposal.query:
+            continue
+        proposal.status = "proposed"
+        proposal.anchor = ""
+        proposal.start = None
+        proposal.end = None
+        resolve_link_proposal(
+            proposal,
+            block,
+            target_title=target.title,
+            target_aliases=target.aliases,
+            target_kind=target.kind,
+            target_text="\n".join(
+                blocks[block_id].text
+                for block_id in target.block_ids
+                if block_id in blocks
+            ),
+            settings=config.links,
+        )
     select_links(plan.links, blocks, targets, config.links)
     store.save_plan(job, plan)
     selected = sum(1 for link in plan.links if link.status == "selected")
@@ -799,6 +873,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("job")
     p.add_argument("--max-links", type=int, default=None)
     p.set_defaults(func=cmd_relink)
+
+    p = sub.add_parser("link", parents=[common], help="genera i link su un piano esistente")
+    p.add_argument("job")
+    p.add_argument("--max-links", type=int, default=None)
+    p.set_defaults(func=cmd_link)
 
     p = sub.add_parser("apply", parents=[common], help="scrive le note nel vault")
     p.add_argument("job")

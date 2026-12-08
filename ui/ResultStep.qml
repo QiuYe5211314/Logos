@@ -61,6 +61,13 @@ Item {
         onClicked: root.controller.markReviewed()
       }
       Button {
+        text: "Genera link"
+        bordered: true
+        foreground: root.controller.foreground
+        enabled: root.controller.jobId !== "" && !root.controller.busy
+        onClicked: root.controller.generateLinks()
+      }
+      Button {
         text: "Ricalcola link"
         bordered: true
         foreground: root.controller.foreground
