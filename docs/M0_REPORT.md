@@ -46,6 +46,17 @@ Estratto di 2 pagine (Fermat/Rolle/Lagrange), 4 note, 1 link selezionato:
 Il link è stato proposto come `theorem_used`, ancorato alla prima occorrenza nel
 testo, e la verifica ha confermato che il testo originale è intatto.
 
+## Modalità automatica
+
+Testata sul PDF completo (1.012 blocchi): il provider ha restituito un piano JSON
+valido con **8 capitoli e 107 note** in una sola chiamata, 4.218 token di output.
+Il thinking è disattivato anche per il piano (`reasoning_effort = none`); il
+budget del piano è 32.768 token.
+
+Le note lunghe (117–120 blocchi) vengono inoltre spezzate in gruppi di massimo
+40 blocchi per la generazione dei link, con retry JSON. Le tre note che prima
+restituivano `invalid JSON` ora non producono più quell’errore.
+
 ## Limiti residui
 
 - La copertura parole media sul PDF completo è 71,8% perché il text layer

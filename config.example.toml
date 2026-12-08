@@ -12,7 +12,7 @@ text_model = "deepseek-flash"
 # OCR non deve ragionare: i token di thinking consumano l'output e troncano la pagina.
 vision_reasoning_effort = "none"
 # Vuoto = default del provider. Valori: none, low, high, max.
-text_reasoning_effort = ""
+text_reasoning_effort = "none"
 timeout_s = 180
 max_retries = 3
 json_mode = true

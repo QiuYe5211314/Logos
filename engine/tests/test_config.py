@@ -44,6 +44,14 @@ def test_generic_terms() -> None:
     assert not settings.is_generic("Teorema di Rolle")
 
 
+def test_empty_reasoning_setting_becomes_none() -> None:
+    from logos.config import ProviderSettings
+
+    provider = ProviderSettings(text_reasoning_effort="", vision_reasoning_effort="")
+    assert provider.text_reasoning_effort == "none"
+    assert provider.vision_reasoning_effort == "none"
+
+
 def test_default_config_text_is_parseable(tmp_path: Path) -> None:
     path = tmp_path / "config.toml"
     path.write_text(default_config_text(), encoding="utf-8")

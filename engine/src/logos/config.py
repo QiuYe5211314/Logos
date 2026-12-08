@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import tomlkit
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from .util import atomic_write_text
 
@@ -87,14 +87,20 @@ class ProviderSettings(BaseModel):
     # The transcription task is OCR, not reasoning: thinking tokens only
     # consume the output budget and can truncate the page to an empty answer.
     vision_reasoning_effort: str = "none"
-    # Empty = provider default. Set to "none"/"low"/"high"/"max" if wanted.
-    text_reasoning_effort: str = ""
+    # Link/structure calls are JSON extraction, not open-ended reasoning. Keeping
+    # thinking off avoids consuming the output budget and truncating the JSON.
+    text_reasoning_effort: str = "none"
     timeout_s: float = 180.0
     max_retries: int = 3
     json_mode: bool = True
     input_price_per_mtok: float = 0.30
     output_price_per_mtok: float = 1.20
     image_token_price_per_mtok: float | None = None
+
+    @field_validator("vision_reasoning_effort", "text_reasoning_effort", mode="after")
+    @classmethod
+    def _empty_reasoning_means_none(cls, value: str) -> str:
+        return value or "none"
 
     def resolved_api_key(self) -> str | None:
         if self.api_key:
@@ -114,6 +120,7 @@ class LinkSettings(BaseModel):
     allow_related: bool = True
     allow_tables: bool = False
     max_proposals_per_note: int = Field(default=40, ge=0, le=100)
+    max_blocks_per_call: int = Field(default=40, ge=5, le=200)
     generic_terms: list[str] = Field(default_factory=lambda: list(DEFAULT_GENERIC_TERMS))
 
     def is_generic(self, term: str) -> bool:

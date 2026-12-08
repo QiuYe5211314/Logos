@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 
-from logos.ai import generate_links, plan_auto
+from logos.ai import _chunk_note_blocks, generate_links, plan_auto
 from logos.blocks import segment_markdown
 from logos.config import AppConfig
 from logos.events import EventWriter
@@ -111,3 +111,14 @@ Per il teorema di Rolle esiste c con f'(c)=0.
     assert proposals[0].anchor == "teorema di Rolle"
     assert proposals[0].target_note == target.id
     assert source_note.kind is NoteKind.section
+
+
+def test_long_notes_are_split_by_block_boundaries() -> None:
+    source = "# Documento\n\n" + "\n\n".join(
+        f"Paragrafo numero {index} con un po' di testo." for index in range(95)
+    )
+    blocks = segment_markdown(source).blocks
+    chunks = _chunk_note_blocks(blocks, 40)
+    assert len(chunks) >= 3
+    assert all(len(chunk) <= 40 for chunk in chunks)
+    assert [block.id for chunk in chunks for block in chunk] == [block.id for block in blocks]
