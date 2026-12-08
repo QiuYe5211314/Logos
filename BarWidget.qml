@@ -26,7 +26,7 @@ BarWidget {
     id: button
     anchors.fill: parent
     bar: root.bar
-    text: "Logos"
+    text: "󰗚"
     tooltipText: "Logos — documenti in note Obsidian"
     onPressed: function(mouseButton) {
       if (mouseButton === Qt.LeftButton)
