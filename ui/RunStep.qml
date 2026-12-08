@@ -82,7 +82,7 @@ Item {
         text: "Apri anteprima"
         bordered: true
         foreground: root.controller.foreground
-        enabled: root.controller.previewPath !== ""
+        visible: root.controller.previewPath !== ""
         onClicked: root.controller.openPreview()
       }
       Button {

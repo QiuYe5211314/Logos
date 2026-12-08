@@ -328,7 +328,11 @@ Item {
   }
 
   function openPreview() {
-    if (root.previewPath !== "") Quickshell.execDetached(["xdg-open", root.previewPath])
+    if (root.previewPath === "") return
+    var url = "file://" + encodeURI(root.previewPath)
+    Quickshell.execDetached(["omarchy-launch-browser", url])
+    if (root.controller && typeof root.controller.close === "function")
+      root.controller.close()
   }
 
   function goStep(index) {

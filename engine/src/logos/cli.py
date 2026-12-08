@@ -373,7 +373,12 @@ def cmd_preview(args: argparse.Namespace) -> int:
     if args.open:
         import subprocess
 
-        subprocess.Popen(["xdg-open", str(path)])
+        url = path.resolve().as_uri()
+        launcher = shutil.which("omarchy-launch-browser")
+        if launcher:
+            subprocess.Popen([launcher, url])
+        else:
+            subprocess.Popen(["xdg-open", url])
     return 0
 
 
